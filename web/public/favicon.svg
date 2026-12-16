@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="16" fill="#0f3d2e"/>
+  <path d="M33 18c8-7 17-6 17-6s-1 9-8 14c-4 3-8 4-11 4z" fill="#4ade80"/>
+  <path d="M35 22c2-6 6-10 6-10" stroke="#bbf7d0" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <text x="32" y="49" font-family="Segoe UI, Arial, sans-serif" font-size="28" font-weight="700" text-anchor="middle" fill="#ffffff">F</text>
+</svg>

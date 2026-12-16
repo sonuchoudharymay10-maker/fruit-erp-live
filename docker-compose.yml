@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fruit-erp-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fruit
+      POSTGRES_PASSWORD: fruit_erp_local
+      POSTGRES_DB: fruit_erp
+    ports:
+      - "127.0.0.1:5436:5432"
+    volumes:
+      - fruit_erp_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fruit -d fruit_erp"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  fruit_erp_pgdata:

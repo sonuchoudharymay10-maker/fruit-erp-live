@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+server/.env
+web/.env
+server/backups/*
+!server/backups/.gitkeep
+*.log
+.DS_Store
+coverage/
+.vite/
+.freebuff/

@@ -1,0 +1,750 @@
+// FRUIT ERP database schema
+// All money values are stored as integer paise (INR minor units).
+// Weights are stored in KG with 3 decimal places. Quantities are stored with 3 decimal places.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  BILLING
+  STOCK
+  COLLECTION
+  ACCOUNTANT
+}
+
+enum Unit {
+  KG
+  PETI
+  BOX
+  PIECE
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK
+}
+
+enum InvoiceStatus {
+  POSTED
+  PARTIALLY_RETURNED
+  RETURNED
+  CANCELLED
+}
+
+enum LotStatus {
+  ACTIVE
+  EXHAUSTED
+}
+
+enum MovementType {
+  PURCHASE_IN
+  SALE_OUT
+  SALE_RETURN_IN
+  WASTAGE_OUT
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  SALE_CANCEL_IN
+}
+
+enum ReturnSettlement {
+  CREDIT
+  REFUND
+}
+
+enum AdjustmentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ExpenseCategory {
+  RENT
+  SALARIES
+  ELECTRICITY
+  FUEL
+  MAINTENANCE
+  PACKAGING
+  PHONE_INTERNET
+  OTHER
+}
+
+enum WastageReason {
+  ROTTEN
+  DAMAGED
+  SPOILAGE
+  HANDLING
+  OTHER
+}
+
+enum BackupType {
+  MANUAL
+  SCHEDULED
+}
+
+enum SyncStatus {
+  SUCCESS
+  DUPLICATE
+  CONFLICT
+  ERROR
+}
+
+model User {
+  id                  String                 @id @default(cuid())
+  name                String
+  email               String                 @unique
+  passwordHash        String
+  role                Role                   @default(BILLING)
+  active              Boolean                @default(true)
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  sessions            Session[]
+  auditLogs           AuditLog[]
+  sales               Sale[]                 @relation("SaleCreatedBy")
+  cancelledSales      Sale[]                 @relation("SaleCancelledBy")
+  purchases           Purchase[]             @relation("PurchaseCreatedBy")
+  customerPayments    CustomerPayment[]
+  supplierPayments    SupplierPayment[]
+  wastages            Wastage[]
+  expenses            Expense[]
+  stockMovements      StockMovement[]
+  saleReturns         SaleReturn[]
+  refunds             Refund[]
+  requestedAdjustments StockAdjustment[]     @relation("AdjustmentRequestedBy")
+  approvedAdjustments  StockAdjustment[]     @relation("AdjustmentApprovedBy")
+  customerLedger      CustomerLedgerEntry[]
+  supplierLedger      SupplierLedgerEntry[]
+  backupLogs          BackupLog[]
+  syncLogs            SyncLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  expiresAt DateTime
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Settings {
+  id                    Int      @id @default(1)
+  businessName          String   @default("FRUIT Wholesale")
+  logoDataUrl           String?  @db.Text
+  address               String   @default("")
+  phone                 String   @default("")
+  email                 String   @default("")
+  currency              String   @default("INR")
+  gstEnabled            Boolean  @default(false)
+  gstin                 String   @default("")
+  gstRate               Decimal  @default(0) @db.Decimal(5, 2)
+  invoiceTaxDisplay     Boolean  @default(true)
+  invoiceFooter         String   @default("Thank you for your business.")
+  invoiceNumberFormat   String   @default("INV-{FY}-{SEQ:4}")
+  purchaseNumberFormat  String   @default("PUR-{FY}-{SEQ:4}")
+  receiptNumberFormat   String   @default("RCP-{FY}-{SEQ:4}")
+  paymentNumberFormat   String   @default("PAY-{FY}-{SEQ:4}")
+  returnNumberFormat    String   @default("CN-{FY}-{SEQ:4}")
+  refundNumberFormat    String   @default("REF-{FY}-{SEQ:4}")
+  expenseNumberFormat   String   @default("EXP-{FY}-{SEQ:4}")
+  wastageNumberFormat   String   @default("WST-{FY}-{SEQ:4}")
+  adjustmentNumberFormat String  @default("ADJ-{FY}-{SEQ:4}")
+  lotNumberFormat       String   @default("LOT-{FY}-{SEQ:4}")
+  backupEnabled         Boolean  @default(true)
+  backupIntervalHours   Int      @default(24)
+  backupKeepCount       Int      @default(14)
+  enforceCreditLimit    Boolean  @default(false)
+  stockAlertThresholdKg Decimal  @default(0) @db.Decimal(14, 3)
+  updatedAt             DateTime @updatedAt
+}
+
+model Sequence {
+  key   String @id
+  value Int
+}
+
+model Customer {
+  id             String                @id @default(cuid())
+  code           String                @unique
+  name           String
+  mobile         String                @default("")
+  address        String                @default("")
+  openingBalance Int                   @default(0)
+  creditLimit    Int                   @default(0)
+  notes          String                @default("")
+  active         Boolean               @default(true)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  sales          Sale[]
+  payments       CustomerPayment[]
+  ledger         CustomerLedgerEntry[]
+  returns        SaleReturn[]
+  refunds        Refund[]
+
+  @@index([name])
+  @@index([mobile])
+}
+
+model Supplier {
+  id             String                @id @default(cuid())
+  code           String                @unique
+  name           String
+  mobile         String                @default("")
+  address        String                @default("")
+  openingBalance Int                   @default(0)
+  notes          String                @default("")
+  active         Boolean               @default(true)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  purchases      Purchase[]
+  payments       SupplierPayment[]
+  ledger         SupplierLedgerEntry[]
+  lots           InventoryLot[]
+
+  @@index([name])
+  @@index([mobile])
+}
+
+model Product {
+  id                  String                   @id @default(cuid())
+  code                String                   @unique
+  fruitName           String
+  variety             String                   @default("")
+  category            String                   @default("Fruit")
+  purchaseUnit        Unit                     @default(KG)
+  sellingUnit         Unit                     @default(KG)
+  defaultPurchaseRate Int                      @default(0)
+  defaultSellingRate  Int                      @default(0)
+  minStockKg          Decimal                  @default(0) @db.Decimal(14, 3)
+  active              Boolean                  @default(true)
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+  unitRates           ProductUnitRate[]
+  unitConversions     ProductUnitConversion[]
+  purchaseItems       PurchaseItem[]
+  saleItems           SaleItem[]
+  lots                InventoryLot[]
+  movements           StockMovement[]
+  wastages            Wastage[]
+  adjustments         StockAdjustment[]
+  returnItems         SaleReturnItem[]
+
+  @@index([fruitName])
+}
+
+model ProductUnitRate {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  unit      Unit
+  rate      Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([productId, unit])
+}
+
+model ProductUnitConversion {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  unit      Unit
+  kgPerUnit Decimal @db.Decimal(12, 4)
+  verified  Boolean @default(false)
+  note      String  @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([productId, unit])
+}
+
+model Purchase {
+  id               String                      @id @default(cuid())
+  purchaseNo       String                      @unique
+  supplierId       String
+  supplier         Supplier                    @relation(fields: [supplierId], references: [id])
+  supplierInvoiceNo String                     @default("")
+  purchaseDate     DateTime
+  subtotal         Int
+  transportCharges Int                         @default(0)
+  loadingCharges   Int                         @default(0)
+  unloadingCharges Int                         @default(0)
+  otherCharges     Int                         @default(0)
+  totalAmount      Int
+  paidAmount       Int                         @default(0)
+  paymentMethod    PaymentMethod?
+  notes            String                      @default("")
+  createdById      String
+  createdBy        User                        @relation("PurchaseCreatedBy", fields: [createdById], references: [id])
+  createdAt        DateTime                    @default(now())
+  items            PurchaseItem[]
+  lots             InventoryLot[]
+  payments         SupplierPaymentAllocation[]
+
+  @@index([purchaseDate])
+  @@index([supplierId])
+}
+
+model PurchaseItem {
+  id               String         @id @default(cuid())
+  purchaseId       String
+  purchase         Purchase       @relation(fields: [purchaseId], references: [id])
+  productId        String
+  product          Product        @relation(fields: [productId], references: [id])
+  quantity         Decimal        @db.Decimal(12, 3)
+  unit             Unit
+  weightKg         Decimal        @db.Decimal(14, 3)
+  rate             Int
+  rateUnit         Unit
+  amount           Int
+  allocatedCharges Int            @default(0)
+  landedCost       Int
+  costPerKg        Decimal        @db.Decimal(18, 6)
+  lot              InventoryLot?
+
+  @@index([purchaseId])
+  @@index([productId])
+}
+
+model InventoryLot {
+  id                String               @id @default(cuid())
+  lotNo             String               @unique
+  productId         String
+  product           Product              @relation(fields: [productId], references: [id])
+  supplierId        String
+  supplier          Supplier             @relation(fields: [supplierId], references: [id])
+  purchaseId        String
+  purchase          Purchase             @relation(fields: [purchaseId], references: [id])
+  purchaseItemId    String               @unique
+  purchaseItem      PurchaseItem         @relation(fields: [purchaseItemId], references: [id])
+  purchaseDate      DateTime
+  boxes             Decimal              @db.Decimal(12, 3)
+  unit              Unit
+  originalWeightKg  Decimal              @db.Decimal(14, 3)
+  remainingWeightKg Decimal              @db.Decimal(14, 3)
+  originalQty       Decimal              @db.Decimal(12, 3)
+  remainingQty      Decimal              @db.Decimal(12, 3)
+  totalLandedCost   Int
+  costPerKg         Decimal              @db.Decimal(18, 6)
+  remainingCost     Int
+  status            LotStatus            @default(ACTIVE)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  saleAllocations   SaleItemLot[]
+  movements         StockMovement[]
+  wastages          Wastage[]
+  adjustments       StockAdjustment[]
+
+  @@index([productId, status, purchaseDate])
+  @@index([purchaseId])
+}
+
+model Sale {
+  id              String              @id @default(cuid())
+  invoiceNo       String              @unique
+  customerId      String
+  customer        Customer            @relation(fields: [customerId], references: [id])
+  date            DateTime
+  subtotal        Int
+  itemDiscount    Int                 @default(0)
+  invoiceDiscount Int                 @default(0)
+  discountTotal   Int                 @default(0)
+  netSales        Int
+  cogs            Int                 @default(0)
+  taxRate         Decimal             @default(0) @db.Decimal(5, 2)
+  taxAmount       Int                 @default(0)
+  posPaid         Int                 @default(0)
+  posCredit       Int                 @default(0)
+  paidAmount      Int                 @default(0)
+  creditAmount    Int                 @default(0)
+  balanceDue      Int                 @default(0)
+  notes           String              @default("")
+  status          InvoiceStatus       @default(POSTED)
+  source          String              @default("ONLINE")
+  clientTxnId     String?             @unique
+  createdById     String
+  createdBy       User                @relation("SaleCreatedBy", fields: [createdById], references: [id])
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  cancelledAt     DateTime?
+  cancelledById   String?
+  cancelledBy     User?               @relation("SaleCancelledBy", fields: [cancelledById], references: [id])
+  cancelReason    String              @default("")
+  items           SaleItem[]
+  payments        PaymentAllocation[]
+  returns         SaleReturn[]
+  refunds         Refund[]
+
+  @@index([date, status])
+  @@index([customerId, status])
+}
+
+model SaleItem {
+  id                  String           @id @default(cuid())
+  saleId              String
+  sale                Sale             @relation(fields: [saleId], references: [id])
+  productId           String
+  product             Product          @relation(fields: [productId], references: [id])
+  quantity            Decimal          @db.Decimal(12, 3)
+  unit                Unit
+  weightKg            Decimal          @db.Decimal(14, 3)
+  rate                Int
+  rateUnit            Unit
+  grossAmount         Int
+  discount            Int              @default(0)
+  invoiceDiscountShare Int             @default(0)
+  netAmount           Int
+  returnedWeightKg    Decimal          @default(0) @db.Decimal(14, 3)
+  returnedAmount      Int              @default(0)
+  cogs                Int              @default(0)
+  lots                SaleItemLot[]
+  returnItems         SaleReturnItem[]
+
+  @@index([saleId])
+  @@index([productId])
+}
+
+// Exact FIFO lot consumption records for each sale item.
+model SaleItemLot {
+  id               String   @id @default(cuid())
+  saleItemId       String
+  saleItem         SaleItem @relation(fields: [saleItemId], references: [id])
+  lotId            String
+  lot              InventoryLot @relation(fields: [lotId], references: [id])
+  weightKg         Decimal  @db.Decimal(14, 3)
+  cost             Int
+  restoredWeightKg Decimal  @default(0) @db.Decimal(14, 3)
+  restoredCost     Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  @@index([saleItemId])
+  @@index([lotId])
+}
+
+model StockMovement {
+  id            Int          @id @default(autoincrement())
+  productId     String
+  product       Product      @relation(fields: [productId], references: [id])
+  lotId         String?
+  lot           InventoryLot? @relation(fields: [lotId], references: [id])
+  type          MovementType
+  quantity      Decimal      @db.Decimal(12, 3)
+  unit          Unit
+  weightKg      Decimal      @db.Decimal(14, 3)
+  costImpact    Int          @default(0)
+  date          DateTime
+  userId        String
+  user          User         @relation(fields: [userId], references: [id])
+  referenceType String?
+  referenceId   String?
+  referenceNo   String?
+  reason        String       @default("")
+  notes         String       @default("")
+  createdAt     DateTime     @default(now())
+
+  @@index([date])
+  @@index([productId, date])
+  @@index([lotId])
+}
+
+model Wastage {
+  id           String        @id @default(cuid())
+  wastageNo    String        @unique
+  productId    String
+  product      Product       @relation(fields: [productId], references: [id])
+  lotId        String
+  lot          InventoryLot  @relation(fields: [lotId], references: [id])
+  weightKg     Decimal       @db.Decimal(14, 3)
+  quantity     Decimal       @db.Decimal(12, 3)
+  unit         Unit
+  reason       WastageReason
+  notes        String        @default("")
+  date         DateTime
+  cost         Int
+  createdById  String
+  createdBy    User          @relation(fields: [createdById], references: [id])
+  createdAt    DateTime      @default(now())
+
+  @@index([date])
+  @@index([productId])
+}
+
+model CustomerPayment {
+  id              String                   @id @default(cuid())
+  paymentNo       String                   @unique
+  customerId      String
+  customer        Customer                 @relation(fields: [customerId], references: [id])
+  date            DateTime
+  amount          Int
+  method          PaymentMethod
+  reference       String                   @default("")
+  notes           String                   @default("")
+  unappliedAmount Int                      @default(0)
+  source          String                   @default("COLLECTION")
+  createdById     String
+  createdBy       User                     @relation(fields: [createdById], references: [id])
+  createdAt       DateTime                 @default(now())
+  allocations     PaymentAllocation[]
+
+  @@index([customerId, date])
+  @@index([date])
+}
+
+model PaymentAllocation {
+  id             String          @id @default(cuid())
+  paymentId      String
+  payment        CustomerPayment @relation(fields: [paymentId], references: [id])
+  invoiceId      String
+  invoice        Sale            @relation(fields: [invoiceId], references: [id])
+  amount         Int
+  reversedAmount Int             @default(0)
+  reversedAt     DateTime?
+  reverseReason  String           @default("")
+  createdAt      DateTime        @default(now())
+
+  @@index([paymentId])
+  @@index([invoiceId])
+}
+
+model CustomerLedgerEntry {
+  id          Int       @id @default(autoincrement())
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id])
+  date        DateTime
+  type        String
+  refType     String?
+  refId       String?
+  refNo       String?
+  description String
+  debit       Int       @default(0)
+  credit      Int       @default(0)
+  createdAt   DateTime  @default(now())
+  createdById String?
+  createdBy   User?     @relation(fields: [createdById], references: [id])
+
+  @@index([customerId, date])
+}
+
+model SaleReturn {
+  id            String           @id @default(cuid())
+  returnNo      String           @unique
+  invoiceId     String
+  invoice       Sale             @relation(fields: [invoiceId], references: [id])
+  customerId    String
+  customer      Customer         @relation(fields: [customerId], references: [id])
+  date          DateTime
+  reason        String
+  notes         String           @default("")
+  settlement    ReturnSettlement
+  refundMethod  PaymentMethod?
+  totalAmount   Int
+  cogsReversed  Int              @default(0)
+  requestId     String?          @unique
+  createdById   String
+  createdBy     User             @relation(fields: [createdById], references: [id])
+  createdAt     DateTime         @default(now())
+  items         SaleReturnItem[]
+  refund        Refund?
+
+  @@index([invoiceId])
+  @@index([date])
+  @@index([customerId])
+}
+
+model SaleReturnItem {
+  id             String     @id @default(cuid())
+  saleReturnId   String
+  saleReturn     SaleReturn @relation(fields: [saleReturnId], references: [id])
+  saleItemId     String
+  saleItem       SaleItem   @relation(fields: [saleItemId], references: [id])
+  productId      String
+  product        Product    @relation(fields: [productId], references: [id])
+  quantity       Decimal    @db.Decimal(12, 3)
+  unit           Unit
+  weightKg       Decimal    @db.Decimal(14, 3)
+  amount         Int
+  restockWeightKg Decimal   @default(0) @db.Decimal(14, 3)
+  damagedWeightKg Decimal   @default(0) @db.Decimal(14, 3)
+  createdAt      DateTime   @default(now())
+
+  @@index([saleReturnId])
+}
+
+model Refund {
+  id           String      @id @default(cuid())
+  refundNo     String      @unique
+  customerId   String
+  customer     Customer    @relation(fields: [customerId], references: [id])
+  saleReturnId String?     @unique
+  saleReturn   SaleReturn? @relation(fields: [saleReturnId], references: [id])
+  invoiceId    String?
+  invoice      Sale?       @relation(fields: [invoiceId], references: [id])
+  amount       Int
+  method       PaymentMethod
+  date         DateTime
+  notes        String      @default("")
+  createdById  String
+  createdBy    User        @relation(fields: [createdById], references: [id])
+  createdAt    DateTime    @default(now())
+
+  @@index([customerId, date])
+  @@index([date])
+}
+
+model SupplierPayment {
+  id              String                     @id @default(cuid())
+  paymentNo       String                     @unique
+  supplierId      String
+  supplier        Supplier                   @relation(fields: [supplierId], references: [id])
+  date            DateTime
+  amount          Int
+  method          PaymentMethod
+  reference       String                     @default("")
+  notes           String                     @default("")
+  unappliedAmount Int                        @default(0)
+  source          String                     @default("PAYMENT")
+  createdById     String
+  createdBy       User                       @relation(fields: [createdById], references: [id])
+  createdAt       DateTime                   @default(now())
+  allocations     SupplierPaymentAllocation[]
+
+  @@index([supplierId, date])
+  @@index([date])
+}
+
+model SupplierPaymentAllocation {
+  id             String          @id @default(cuid())
+  paymentId      String
+  payment        SupplierPayment @relation(fields: [paymentId], references: [id])
+  purchaseId     String
+  purchase       Purchase        @relation(fields: [purchaseId], references: [id])
+  amount         Int
+  reversedAmount Int             @default(0)
+  reversedAt     DateTime?
+  reverseReason  String           @default("")
+  createdAt      DateTime        @default(now())
+
+  @@index([paymentId])
+  @@index([purchaseId])
+}
+
+model SupplierLedgerEntry {
+  id          Int       @id @default(autoincrement())
+  supplierId  String
+  supplier    Supplier  @relation(fields: [supplierId], references: [id])
+  date        DateTime
+  type        String
+  refType     String?
+  refId       String?
+  refNo       String?
+  description String
+  debit       Int       @default(0)
+  credit      Int       @default(0)
+  createdAt   DateTime  @default(now())
+  createdById String?
+  createdBy   User?     @relation(fields: [createdById], references: [id])
+
+  @@index([supplierId, date])
+}
+
+model Expense {
+  id           String          @id @default(cuid())
+  expenseNo    String          @unique
+  date         DateTime
+  category     ExpenseCategory
+  description  String
+  amount       Int
+  method       PaymentMethod
+  reference    String          @default("")
+  notes        String          @default("")
+  voided       Boolean         @default(false)
+  voidReason   String          @default("")
+  createdById  String
+  createdBy    User            @relation(fields: [createdById], references: [id])
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@index([date])
+}
+
+model StockAdjustment {
+  id               String           @id @default(cuid())
+  adjustmentNo     String           @unique
+  lotId            String
+  lot              InventoryLot     @relation(fields: [lotId], references: [id])
+  productId        String
+  product          Product          @relation(fields: [productId], references: [id])
+  systemWeightKg   Decimal          @db.Decimal(14, 3)
+  countedWeightKg  Decimal          @db.Decimal(14, 3)
+  differenceKg     Decimal          @db.Decimal(14, 3)
+  costImpact       Int              @default(0)
+  reason           String
+  status           AdjustmentStatus @default(PENDING)
+  requestedById    String
+  requestedBy      User             @relation("AdjustmentRequestedBy", fields: [requestedById], references: [id])
+  approvedById     String?
+  approvedBy       User?            @relation("AdjustmentApprovedBy", fields: [approvedById], references: [id])
+  approvedAt       DateTime?
+  reviewNote       String           @default("")
+  date             DateTime
+  createdAt        DateTime         @default(now())
+
+  @@index([status])
+  @@index([date])
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  entityId  String?
+  reference String?
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId])
+  @@index([action])
+}
+
+model BackupLog {
+  id          Int        @id @default(autoincrement())
+  filename    String
+  sizeBytes   Int
+  type        BackupType
+  status      String     @default("COMPLETED")
+  note        String     @default("")
+  createdById String?
+  createdBy   User?      @relation(fields: [createdById], references: [id])
+  createdAt   DateTime   @default(now())
+}
+
+model SyncLog {
+  id          Int        @id @default(autoincrement())
+  clientTxnId String
+  userId      String?
+  user        User?      @relation(fields: [userId], references: [id])
+  status      SyncStatus
+  invoiceId   String?
+  invoiceNo   String?
+  errorCode   String?
+  message     String     @default("")
+  createdAt   DateTime   @default(now())
+
+  @@index([clientTxnId])
+  @@index([createdAt])
+}
